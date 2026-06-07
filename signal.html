@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>NK225 Weekly Signal</title>
+<style>
+  :root {
+    --bg: #0d1117; --surface: #161b22; --border: #30363d;
+    --text: #e6edf3; --muted: #8b949e; --link: #58a6ff;
+    --enter: #3fb950; --stand: #f85149; --warn: #d29922;
+    --accent: #388bfd;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 14px; padding: 12px; max-width: 480px; margin: 0 auto; }
+  h2 { font-size: 15px; font-weight: 600; color: var(--muted); margin: 16px 0 6px; text-transform: uppercase; letter-spacing: .05em; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 10px; }
+
+  /* ---- 判定バナー ---- */
+  #banner { border-radius: 12px; padding: 18px 16px; text-align: center; margin-bottom: 14px; }
+  #banner.enter  { background: #0d2b10; border: 2px solid var(--enter); }
+  #banner.stand  { background: #2d1117; border: 2px solid var(--stand); }
+  #banner.size0  { background: #2a2000; border: 2px solid var(--warn); }
+  #banner.nodata { background: var(--surface); border: 2px solid var(--border); }
+  #decision-label { font-size: 28px; font-weight: 700; letter-spacing: .04em; }
+  .enter  #decision-label { color: var(--enter); }
+  .stand  #decision-label { color: var(--stand); }
+  .size0  #decision-label { color: var(--warn); }
+  .nodata #decision-label { color: var(--muted); }
+  #reason-label { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  #size0-banner { background: var(--warn); color: #000; border-radius: 6px; padding: 8px 12px; font-weight: 700; font-size: 13px; margin-top: 10px; display: none; }
+
+  /* ---- 行 ---- */
+  .row { display: flex; justify-content: space-between; align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--border); }
+  .row:last-child { border-bottom: none; }
+  .row .label { color: var(--muted); }
+  .row .value { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .pos { color: var(--enter); } .neg { color: var(--stand); } .neu { color: var(--text); }
+  .big { font-size: 20px; }
+
+  /* ---- レッグ表 ---- */
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { color: var(--muted); font-weight: 500; text-align: right; padding: 4px 6px; }
+  th:first-child { text-align: left; }
+  td { text-align: right; padding: 4px 6px; }
+  td:first-child { text-align: left; font-weight: 600; }
+  tr:not(:last-child) td { border-bottom: 1px solid var(--border); }
+
+  /* ---- レジームバッジ ---- */
+  .badge { display: inline-block; background: #1f2937; border: 1px solid var(--border); border-radius: 4px; padding: 2px 7px; font-size: 12px; font-weight: 600; margin: 2px; }
+  .trend-rising  { border-color: var(--stand); color: var(--stand); }
+  .trend-falling { border-color: var(--enter); color: var(--enter); }
+  .trend-flat    { border-color: var(--muted); color: var(--muted); }
+
+  /* ---- フッター ---- */
+  #footer { text-align: center; font-size: 11px; color: var(--muted); margin-top: 18px; padding-top: 10px; border-top: 1px solid var(--border); }
+  #ts { font-size: 11px; color: var(--muted); }
+  #refresh-btn { background: var(--accent); color: #fff; border: none; border-radius: 6px; padding: 7px 18px; font-size: 13px; cursor: pointer; margin-top: 12px; width: 100%; }
+  #refresh-btn:active { opacity: .7; }
+  #error-box { background: #2d1117; border: 1px solid var(--stand); border-radius: 8px; padding: 12px; color: var(--stand); font-size: 13px; display: none; }
+
+  /* ---- キャリブレーション小バッジ ---- */
+  .calib-seed { background: #2a2000; border-color: var(--warn); color: var(--warn); }
+  .calib-calibrated { background: #0d2b10; border-color: var(--enter); color: var(--enter); }
+</style>
+</head>
+<body>
+
+<!-- ======== 設定 (signal.jsonのURLをここに入れる) ======== -->
+<script>
+  // signal.json の URL を設定してください。
+  // 例1) Googleドライブ直リンク: "https://drive.google.com/uc?id=<FILE_ID>"
+  // 例2) ローカルサーバ経由:       "http://localhost:8080/signal.json"
+  // 例3) Cloudflare Worker:       "https://your-worker.workers.dev/signal"
+  // 例4) ファイル直読み(ローカルのみ): "./signal.json"  ← ローカルHTTPサーバ必須
+  const SIGNAL_URL = "https://gist.githubusercontent.com/mtsubasa402-sys/b8d9b23c8b692ded9bf1e119b75bf540/raw/signal.json";
+
+  // 自動更新間隔（秒）。0 で無効。
+  const AUTO_REFRESH_SEC = 300;
+</script>
+<!-- ====================================================== -->
+
+<div id="banner" class="nodata">
+  <div id="decision-label">—</div>
+  <div id="reason-label">読み込み中…</div>
+  <div id="size0-banner">資金に対し建玉過大 → 見送り（N=0）</div>
+</div>
+
+<div id="error-box"></div>
+
+<div id="content" style="display:none">
+
+  <!-- レジーム -->
+  <h2>レジーム</h2>
+  <div class="card">
+    <div id="regime-badges" style="margin-bottom:8px;"></div>
+    <div class="row"><span class="label">日経VI</span><span class="value" id="r-vi">—</span></div>
+    <div class="row"><span class="label">HV20</span><span class="value" id="r-hv20">—</span></div>
+    <div class="row"><span class="label">シグナル (VI−HV20)</span><span class="value" id="r-signal">—</span></div>
+    <div class="row"><span class="label">ゲート (VI≥HV20)</span><span class="value" id="r-gate">—</span></div>
+  </div>
+
+  <!-- エントリー情報（ENTER時のみ） -->
+  <div id="entry-section">
+    <h2>エントリー</h2>
+    <div class="card">
+      <div class="row"><span class="label">満期日</span><span class="value" id="e-expiry">—</span></div>
+      <div class="row"><span class="label">残存日数</span><span class="value" id="e-dte">—</span></div>
+      <div class="row"><span class="label">先物 (F)</span><span class="value" id="e-fut">—</span></div>
+      <div class="row"><span class="label">戦略</span><span class="value" id="e-strategy">—</span></div>
+      <div class="row"><span class="label">エッジスコア</span><span class="value" id="e-edge">—</span></div>
+    </div>
+
+    <h2>レッグ</h2>
+    <div class="card" style="overflow-x:auto">
+      <table>
+        <thead>
+          <tr>
+            <th>レッグ</th><th>行使</th><th>Δ</th><th>IV%</th><th>価格</th>
+          </tr>
+        </thead>
+        <tbody id="legs-tbody"></tbody>
+      </table>
+    </div>
+
+    <h2>サイジング</h2>
+    <div class="card">
+      <div class="row"><span class="label">枚数 N</span><span class="value big" id="s-N">—</span></div>
+      <div class="row"><span class="label">資金</span><span class="value" id="s-capital">—</span></div>
+      <div class="row"><span class="label">許容リスク R</span><span class="value" id="s-R">—</span></div>
+      <div class="row"><span class="label">最大損失 / 枚</span><span class="value" id="s-maxloss">—</span></div>
+      <div class="row"><span class="label">クレジット / 枚</span><span class="value" id="s-credit1">—</span></div>
+      <div class="row"><span class="label">モード</span><span class="value" id="s-mode">—</span></div>
+    </div>
+
+    <h2>損益ライン</h2>
+    <div class="card">
+      <div class="row"><span class="label">受取クレジット</span><span class="value pos" id="lv-credit">—</span></div>
+      <div class="row"><span class="label">利確 (+50%)</span><span class="value pos" id="lv-tp">—</span></div>
+      <div class="row"><span class="label">損切り (−3×)</span><span class="value neg" id="lv-sl">—</span></div>
+      <div class="row"><span class="label">時間手仕舞い</span><span class="value" id="lv-time">—</span></div>
+    </div>
+
+    <h2>ヘッジ目安（参考）</h2>
+    <div class="card">
+      <div class="row"><span class="label">ネットΔ (N枚)</span><span class="value" id="h-delta">—</span></div>
+      <div class="row"><span class="label">マイクロ先物概算</span><span class="value" id="h-micro">—</span></div>
+      <div style="font-size:11px;color:var(--muted);margin-top:6px;">※ヘッジは実行しない。参考のみ。</div>
+    </div>
+  </div><!-- /entry-section -->
+
+  <!-- 較正ステータス -->
+  <h2>較正ステータス</h2>
+  <div class="card">
+    <div class="row"><span class="label">IV ソース</span><span class="value" id="c-source">—</span></div>
+    <div class="row"><span class="label">エッジ表</span><span class="value" id="c-table">—</span></div>
+  </div>
+
+</div><!-- /content -->
+
+<div style="text-align:center; margin-top:10px;">
+  <button id="refresh-btn" onclick="loadSignal()">🔄 更新</button>
+</div>
+
+<div id="footer">
+  <div id="ts"></div>
+  <div style="margin-top:4px;">NK225 Weekly Option Signal — M2 (read-only)</div>
+</div>
+
+<script>
+// -----------------------------------------------------------------------
+// ユーティリティ
+// -----------------------------------------------------------------------
+const $ = id => document.getElementById(id);
+const fmt = (n, d=0) => n == null ? '—' : Number(n).toLocaleString('ja-JP', {minimumFractionDigits:d, maximumFractionDigits:d});
+const fmtYen = n => n == null ? '—' : (n < 0 ? '−¥' : '¥') + fmt(Math.abs(n));
+const fmtPct = n => n == null ? '—' : Number(n).toFixed(2) + '%';
+
+function setRow(id, value, cls='') {
+  const el = $(id);
+  if (!el) return;
+  el.textContent = value;
+  el.className = 'value' + (cls ? ' ' + cls : '');
+}
+
+// -----------------------------------------------------------------------
+// メイン読み込み
+// -----------------------------------------------------------------------
+async function loadSignal() {
+  $('refresh-btn').textContent = '読み込み中…';
+  $('error-box').style.display = 'none';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000); // 12秒でタイムアウト
+  try {
+    const url = SIGNAL_URL + (SIGNAL_URL.includes('?') ? '&' : '?') + '_t=' + Date.now();
+    const resp = await fetch(url, {cache: 'no-store', signal: controller.signal});
+    clearTimeout(timer);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const sig = await resp.json();
+    render(sig);
+  } catch(e) {
+    clearTimeout(timer);
+    const msg = e.name === 'AbortError'
+      ? 'タイムアウト（12秒）。ネット接続を確認して再試行してください。'
+      : 'signal.json の読み込みに失敗しました。\n' + e.message;
+    showError(msg);
+  }
+  $('refresh-btn').textContent = '🔄 更新';
+}
+
+function showError(msg) {
+  const el = $('error-box');
+  el.textContent = msg;
+  el.style.display = 'block';
+  $('banner').className = 'nodata';
+  $('decision-label').textContent = '読み込み失敗';
+  $('reason-label').textContent = '';
+}
+
+// -----------------------------------------------------------------------
+// 描画
+// -----------------------------------------------------------------------
+function render(sig) {
+  const decision = sig.decision || 'STAND_DOWN';
+  const reason   = sig.reason   || '';
+  const regime   = sig.regime   || {};
+  const fw       = sig.strategy_framework || {};
+  const sizing   = sig.sizing   || null;
+  const levels   = sig.levels_yen || null;
+  const legs     = sig.legs     || {};
+  const hedge    = sig.hedge_hint || null;
+  const calib    = (fw.calibration_status) || {};
+
+  // --- バナー ---
+  const isEnter = decision === 'ENTER';
+  const isSize0 = reason === 'position_too_large_for_capital';
+  const bannerCls = isSize0 ? 'size0' : isEnter ? 'enter' : 'stand';
+  $('banner').className = bannerCls;
+  $('decision-label').textContent = isEnter ? '▲ ENTER' : '— 見送り';
+  const reasonMap = {
+    ok: 'エントリー条件を満たしました',
+    gate: 'ゲート不成立（VI < HV20）',
+    no_candidates: 'エッジ不足（このレジームは見送り）',
+    position_too_large_for_capital: '資金に対し建玉過大（N=0）',
+    insufficient_data: 'データ不足（M1パイプラインを確認）',
+  };
+  $('reason-label').textContent = reasonMap[reason] || reason;
+  $('size0-banner').style.display = isSize0 ? 'block' : 'none';
+
+  // --- タイムスタンプ ---
+  $('ts').textContent = '更新: ' + (sig.timestamp || '—').replace('T',' ').slice(0,19) + ' JST';
+
+  // --- レジーム ---
+  const viBand    = regime.vi_band    || fw.regime?.vi_band    || '—';
+  const spreadBand= regime.spread_band|| fw.regime?.spread_band|| '—';
+  const volTrend  = regime.vol_trend  || fw.regime?.vol_trend  || 'flat';
+  const spreadVal = regime.signal;
+  const trendCls  = 'trend-' + (volTrend || 'flat');
+  $('regime-badges').innerHTML =
+    `<span class="badge">${viBand}</span>` +
+    `<span class="badge">${spreadBand}</span>` +
+    `<span class="badge ${trendCls}">vol ${volTrend || '—'}</span>`;
+
+  setRow('r-vi',    fmtPct(regime.vi));
+  setRow('r-hv20',  fmtPct(regime.hv20));
+  const sCls = spreadVal > 0 ? 'pos' : spreadVal < 0 ? 'neg' : '';
+  setRow('r-signal', (spreadVal != null ? (spreadVal >= 0 ? '+' : '') + Number(spreadVal).toFixed(2) : '—') + ' pt', sCls);
+  setRow('r-gate', regime.gate_pass ? '✓ 成立' : '✗ 不成立', regime.gate_pass ? 'pos' : 'neg');
+
+  // --- エントリーセクション ---
+  $('entry-section').style.display = isEnter ? '' : 'none';
+
+  if (isEnter) {
+    setRow('e-expiry',   sig.expiry || '—');
+    setRow('e-dte',      sig.dte != null ? sig.dte + ' 営業日' : '—');
+    setRow('e-fut',      sig.fut != null ? fmt(sig.fut) : '—');
+    setRow('e-strategy', fw.chosen_strategy || '—');
+    setRow('e-edge',     fw.edge_score != null ? fw.edge_score.toFixed(1) + ' VRP pt' : '—',
+           fw.edge_score >= 5 ? 'pos' : fw.edge_score >= 2 ? '' : 'neg');
+
+    // レッグ表
+    const tbody = $('legs-tbody');
+    tbody.innerHTML = '';
+    const legDefs = [
+      {key:'call',      label:'売 コール', cls:'neg'},
+      {key:'put',       label:'売 プット', cls:'neg'},
+      {key:'call_wing', label:'買 コールW', cls:'pos'},
+      {key:'put_wing',  label:'買 プットW', cls:'pos'},
+    ];
+    legDefs.forEach(({key, label, cls}) => {
+      const leg = legs[key];
+      if (!leg) return;
+      const tr = document.createElement('tr');
+      tr.innerHTML =
+        `<td class="${cls}">${label}</td>` +
+        `<td>${fmt(leg.strike)}</td>` +
+        `<td>${leg.delta != null ? leg.delta.toFixed(3) : '—'}</td>` +
+        `<td>${leg.iv != null ? leg.iv.toFixed(1)+'%' : '—'}</td>` +
+        `<td>${leg.price != null ? fmt(leg.price) : '—'}</td>`;
+      tbody.appendChild(tr);
+    });
+
+    // サイジング
+    if (sizing) {
+      setRow('s-N',       sizing.N, 'big');
+      setRow('s-capital', fmtYen(sizing.capital_yen));
+      setRow('s-R',       fmtYen(sizing.R_yen));
+      setRow('s-maxloss', sizing.max_loss_yen_per_unit != null ? fmtYen(sizing.max_loss_yen_per_unit) : '—');
+      setRow('s-credit1', fmtYen(sizing.credit_yen_per_unit));
+      setRow('s-mode',    sizing.mode === 'paper' ? 'ペーパー' : 'ライブ');
+    }
+
+    // 損益ライン
+    if (levels) {
+      setRow('lv-credit', fmtYen(levels.credit), 'pos');
+      setRow('lv-tp',     fmtYen(levels.take_profit), 'pos');
+      setRow('lv-sl',     fmtYen(levels.stop_loss), 'neg');
+      setRow('lv-time',   levels.time_exit === 'thursday_close' ? '木曜日中クローズ' : (levels.time_exit||'—'));
+    }
+
+    // ヘッジ
+    if (hedge) {
+      setRow('h-delta', hedge.net_delta != null ? hedge.net_delta.toFixed(4) : '—');
+      setRow('h-micro', hedge.micro_contracts != null ? hedge.micro_contracts + ' 枚' : '—');
+    }
+  }
+
+  // --- 較正ステータス ---
+  const ivSrc  = calib.iv_source || '—';
+  const tblSt  = calib.edge_table_status || '—';
+  setRow('c-source', ivSrc);
+  const calibEl = $('c-table');
+  calibEl.textContent = tblSt === 'seed' ? 'シード値（較正待ち）' : `較正済み (${calib.edge_table_total_samples || '?'}サンプル)`;
+  calibEl.className = 'value badge ' + (tblSt === 'seed' ? 'calib-seed' : 'calib-calibrated');
+
+  $('content').style.display = '';
+}
+
+// -----------------------------------------------------------------------
+// 自動更新
+// -----------------------------------------------------------------------
+loadSignal();
+if (AUTO_REFRESH_SEC > 0) {
+  setInterval(loadSignal, AUTO_REFRESH_SEC * 1000);
+}
+</script>
+</body>
+</html>
